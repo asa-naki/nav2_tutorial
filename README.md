@@ -4,9 +4,9 @@
 
 1.cd ..
 
-2.mkdir workspace/nav2_ws/src
+2.mkdir workspace/nav2_ws/src -p
 
-3.cd workspace/nav2_ws/src -p
+3.cd workspace/nav2_ws/src
 
 4.git clone <git@github.com>:asa-naki/nav2_tutorial.git
 
