@@ -1,0 +1,72 @@
+<!--
+  巡回パターン用 Behavior Tree: navigate_through_poses with custom recovery
+  
+  複数地点を通過するナビゲーション用のBTです。
+  navigate_through_poses_w_replanning_and_recovery.xml をベースに、
+  巡回に適した設定にカスタマイズしています。
+  
+  構造:
+    NavigateRecovery (RecoveryNode)
+    ├── NavigateWithReplanning (PipelineSequence)
+    │   ├── RateController (0.5 Hz — 巡回では頻繁なリプランニング不要)
+    │   │   └── ComputePathThroughPoses
+    │   └── FollowPath
+    └── RecoveryActions (SequenceStar)
+        ├── ClearCostmaps
+        ├── Spin
+        ├── Wait (5秒 — 巡回なので余裕を持って待機)
+        └── BackUp
+
+  ポイント:
+    - ComputePathThroughPoses を使用（ComputePathToPose ではない）
+    - リプランニング頻度を 0.5Hz に抑制（巡回なので頻繁な再計算は不要）
+    - リカバリー回数を 6 に増加（巡回は長時間なので許容量を増やす）
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="MainTree">
+    <!-- リカバリー回数を6回に増加（長時間の巡回タスク向け） -->
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+
+      <PipelineSequence name="NavigateWithReplanning">
+
+        <!-- 0.5Hz: 2秒に1回だけリプランニング（巡回では十分） -->
+        <RateController hz="0.5">
+          <RecoveryNode number_of_retries="1" name="ComputePathRecovery">
+            <!-- ComputePathThroughPoses: 複数の中間地点を通る経路を計算 -->
+            <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"
+                                     error_code_id="{compute_path_error_code}"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context"
+                                 service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+
+        <RecoveryNode number_of_retries="1" name="FollowPathRecovery">
+          <FollowPath path="{path}" controller_id="FollowPath"
+                      error_code_id="{follow_path_error_code}"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context"
+                               service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+
+      </PipelineSequence>
+
+      <!-- 巡回タスク向けリカバリー -->
+      <SequenceStar name="RecoveryActions">
+        <!-- コストマップクリア -->
+        <ClearEntireCostmap name="ClearLocalCostmap-Recovery"
+                             service_name="local_costmap/clear_entirely_local_costmap"/>
+        <ClearEntireCostmap name="ClearGlobalCostmap-Recovery"
+                             service_name="global_costmap/clear_entirely_global_costmap"/>
+
+        <!-- 回転して障害物を再検出 -->
+        <Spin spin_dist="1.57" name="SpinRecovery"/>
+
+        <!-- 巡回タスクなので余裕を持って5秒待機 -->
+        <Wait wait_duration="5" name="WaitRecovery"/>
+
+        <!-- 後退して障害物から離脱 -->
+        <BackUp backup_dist="0.3" backup_speed="0.1" name="BackUpRecovery"/>
+      </SequenceStar>
+
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

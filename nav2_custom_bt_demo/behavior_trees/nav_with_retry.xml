@@ -1,0 +1,83 @@
+<!--
+  カスタムBehavior Tree: navigate_to_pose with enhanced recovery
+  
+  デフォルトの navigate_to_pose_w_replanning_and_recovery.xml をベースに、
+  リカバリー動作の順序と回数をカスタマイズした例です。
+  
+  構造:
+    NavigateRecovery (RecoveryNode)
+    ├── NavigateWithReplanning (PipelineSequence)
+    │   ├── RateController (1.0 Hz でリプランニング)
+    │   │   └── ComputePathToPose
+    │   └── FollowPath
+    └── RecoveryActions (SequenceStar)  ← カスタマイズ部分
+        ├── ClearCostmaps
+        ├── Spin (1回転)
+        ├── Wait (3秒)
+        ├── BackUp (0.3m後退)
+        └── Spin (もう1回転)
+  
+  変更点:
+    - リプランニング頻度を 1.0Hz に設定（デフォルトは毎ループ）
+    - リカバリー順序を Spin → Wait → BackUp → Spin に変更
+    - ClearCostmaps をリカバリーの最初に追加
+    - 各ノードにコメントで目的を記載
+-->
+<root BTCPP_format="4">
+  <BehaviorTree ID="MainTree">
+    <!-- RecoveryNode: 左の子が失敗したら右の子(リカバリー)を実行し、再試行 -->
+    <!-- number_of_retries: リカバリーを何回まで試行するか -->
+    <RecoveryNode number_of_retries="4" name="NavigateRecovery">
+
+      <!-- PipelineSequence: 全ての子を並列的に実行。先頭から順に実行し、
+           あるノードが RUNNING を返したら次のノードも実行する -->
+      <PipelineSequence name="NavigateWithReplanning">
+
+        <!-- RateController: 子ノードの実行頻度を制御 -->
+        <!-- hz="1.0": 1秒に1回だけ経路を再計算する -->
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathRecovery">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"
+                               error_code_id="{compute_path_error_code}"/>
+            <!-- 経路計算に失敗した場合、コストマップをクリアして再試行 -->
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context"
+                                 service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+
+        <!-- 計算された経路に従って移動 -->
+        <RecoveryNode number_of_retries="1" name="FollowPathRecovery">
+          <FollowPath path="{path}" controller_id="FollowPath"
+                      error_code_id="{follow_path_error_code}"/>
+          <!-- 経路追従に失敗した場合、ローカルコストマップをクリアして再試行 -->
+          <ClearEntireCostmap name="ClearLocalCostmap-Context"
+                               service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+
+      </PipelineSequence>
+
+      <!-- SequenceStar: 子ノードを順番に実行するが、前回成功した子は飛ばす -->
+      <!-- ナビゲーション全体が失敗した場合に実行されるリカバリー動作 -->
+      <SequenceStar name="RecoveryActions">
+        <!-- Step 1: まずコストマップをクリア（誤検知した障害物を除去） -->
+        <ClearEntireCostmap name="ClearLocalCostmap-Recovery"
+                             service_name="local_costmap/clear_entirely_local_costmap"/>
+        <ClearEntireCostmap name="ClearGlobalCostmap-Recovery"
+                             service_name="global_costmap/clear_entirely_global_costmap"/>
+
+        <!-- Step 2: その場で回転（周囲の障害物を再スキャン） -->
+        <Spin spin_dist="1.57" name="SpinRecovery1"/>
+
+        <!-- Step 3: 少し待機（動的障害物が通り過ぎるのを待つ） -->
+        <Wait wait_duration="3" name="WaitRecovery"/>
+
+        <!-- Step 4: 後退（障害物から離れる） -->
+        <BackUp backup_dist="0.3" backup_speed="0.1" name="BackUpRecovery"/>
+
+        <!-- Step 5: もう一度回転（新しい位置で周囲を再スキャン） -->
+        <Spin spin_dist="3.14" name="SpinRecovery2"/>
+      </SequenceStar>
+
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

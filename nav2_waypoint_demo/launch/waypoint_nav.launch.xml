@@ -1,0 +1,49 @@
+<launch>
+  <!-- Gazebo -->
+  <executable cmd="gz sim $(find-pkg-share simple_robot_bringup)/worlds/simple_robot_lidar.sdf"
+              output="log" launch-prefix="" />
+
+  <!-- RViz2 -->
+  <node pkg="rviz2" exec="rviz2" name="rviz2" output="log" />
+
+  <!-- Bridge: cmd_vel -->
+  <node pkg="ros_gz_bridge" exec="parameter_bridge" name="bridge_cmd_vel" output="log">
+    <arg>/cmd_vel@geometry_msgs/msg/Twist@gz.msgs.Twist</arg>
+  </node>
+
+  <!-- Bridge: lidar -->
+  <node pkg="ros_gz_bridge" exec="parameter_bridge" name="bridge_lidar" output="log">
+    <arg>/lidar@sensor_msgs/msg/LaserScan@gz.msgs.LaserScan</arg>
+  </node>
+
+  <!-- Bridge: tf -->
+  <node pkg="ros_gz_bridge" exec="parameter_bridge" name="bridge_tf" output="log">
+    <arg>/model/simple_robot/tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V</arg>
+    <remap from="/model/simple_robot/tf" to="/tf" />
+  </node>
+
+  <!-- Bridge: odometry -->
+  <node pkg="ros_gz_bridge" exec="parameter_bridge" name="bridge_odom" output="log">
+    <arg>/model/simple_robot/odometry@nav_msgs/msg/Odometry@gz.msgs.Odometry</arg>
+    <remap from="/model/simple_robot/odometry" to="/odom" />
+  </node>
+
+  <!-- Static TF: base_link → lidar -->
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="static_tf_base_to_lidar" output="log">
+    <arg>0.2</arg> <arg>0</arg> <arg>0.15</arg>
+    <arg>0</arg> <arg>0</arg> <arg>0</arg>
+    <arg>simple_robot/base_link</arg> <arg>simple_robot/base_link/lidar</arg>
+  </node>
+
+  <!-- SLAM Toolbox -->
+  <include file="$(find-pkg-share slam_toolbox)/launch/online_async_launch.py">
+    <arg name="slam_params_file"
+         value="$(find-pkg-share simple_robot_bringup)/config/slam_toolbox_params.yaml" />
+  </include>
+
+  <!-- Nav2 Navigation -->
+  <include file="$(find-pkg-share nav2_bringup)/launch/navigation_launch.py">
+    <arg name="params_file"
+         value="$(find-pkg-share nav2_waypoint_demo)/config/nav2_waypoint_params.yaml" />
+  </include>
+</launch>
